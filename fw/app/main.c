@@ -29,17 +29,35 @@
 #include "uart1.h"
 #include "cmd_protocol_defs.h"
 
-
 static uint8_t payload[1032];
-static int header;
+static uint8_t resp[1032];
 static int length;
-static char c;
 char ready;
+
+typedef struct{
+    uint16_t length;
+    uint16_t footer;
+    uint8_t  payload[1032];
+    uint8_t  crc;
+} request_paquet;
 
 typedef enum {HDR, LEN_LSB, LEN_MSB, PAYLOAD} state_t;
 static state_t st = HDR;
 
-void procesar_trama(uint16_t c)
+static inline uint16_t read_le16(const uint8_t *p)
+{
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+static inline uint32_t read_le32(const uint8_t *p)
+{
+    return  (uint32_t)p[0]
+         | ((uint32_t)p[1] << 8)
+         | ((uint32_t)p[2] << 16)
+         | ((uint32_t)p[3] << 24);
+}
+
+void procesar_trama(uint16_t c, request_paquet *req)
 {
     static int idx = 0;
     switch (st) {
@@ -56,67 +74,105 @@ void procesar_trama(uint16_t c)
             break;
 
         case LEN_MSB:
-            length |= ((uint16_t)(uint8_t)c << 8);
+            req->length |= ((uint16_t)(uint8_t)c << 8);
             idx = 0;
             st = PAYLOAD;
             break;
 
         case PAYLOAD:
+            if(req->length<2 || req->length >1032){
+                ready = 1;
+                st = HDR;
+            }
             payload[idx++] = (uint8_t)c;
-            if (idx == length){ 
+            if (idx == length + 3){ 
                 st = HDR;
                 ready = 1;
             }
     }
 }
 
-/*
-void procesar_trama(uint16_t c)
+typedef enum {IDLE, HDR_OPC, PAYLOAD, CRC} s_state;
+static s_state s = HDR_OPC;
+
+void send_resp(int size, uint8_t status)
 {
-    static int idx; 
-    if(!header){
-        if(c==0xA55A){
-            header = 1;
-            length = 0;
-            ready = 0;
-            print_str("header 1");
-        }
+    static int idx = 0;
+
+    switch (s) {
+        case IDLE:
+            if(rsta.flag)
+                s = HDR_OPC;
+            break;
+
+        case HDR_OPC:
+            
+            uart1_putc(0xA5);
+            uart1_putc(0x5A);
+            uar1_putc(rsta.opcode);
+            uart1_putc(rsta.status);
+            
+            s = PAYLOAD;
+            break;
+
+        case PAYLOAD:
+        
+            uart1_putc(rsta.pay[idx]);
+            if(idx==size)
+                s = CRC;
+            
+            break;
+
+        case CRC:
+            uart1_putc(rsta.crc);
+            s = HDR_OPC;
+            rsta.flag = 0;
     }
-    
-    else if(header && !length){
-        length = c;
-        idx = 0;
-    }
-    
-    else if(length && !ready){
-        payload[idx] = (uint8_t)c;
-        idx++;
-        if(length == idx){
-            ready = 1;
-            header = 0;
+}
+
+typedef struct{
+    uint16_t size;
+    uint8_t  flag;
+    uint8_t  status;
+    uint8_t  opcode;
+    uint8_t  crc;
+    uint8_t  pay[1032];
+} ack_packet;
+
+static ack_packet rsta;
+
+void adc_acquisition()
+{
+    uint32_t clk_divider = read_le32(&payload[1]);
+    uint16_t size        = read_le16(&payload[5]);
+    adc_read(rsta.pay, size);
+    rsta.size   = size;
+    rsta.opcode = payload[0] | 0x80;
+    rsta.status = 0;
+    rsta.flag   = 1;
+}
+
+void procesar_command(void)
+{
+    if (ready) {
+        ready = 0; // Clear flag immediately so it only executes once
+        print_str("ready");
+        print_hex(payload[0], 1);
+
+
+        switch (payload[0]) {
+            case 1: adc_acquisition(); break;
+    //        case 2: dma_transfer();    break;
+    //        case 3: mem_read();        break;
+    //        case 4: mem_write();       break;
+    //        case 5: led_command();     break;
+            default: break;
         }
     }
 }
-*/
-/*void adc_acquisition()
-{
-    uint32_t clk_divider = payload[4]<<24 | payload[3]<<16 | payload[2]<<8 | payload[1];
-    adc_read(uint32_t *data, uint32_t size);
 
-}*/
-
-void respuesta()
-{
-    if(ready){
-        print_str("ready");
-        print_hex(payload[0], 1);
-//       switch(payload[0])
-//          case 1: adc_acquisition();
-//          case 2: dma_transfer();
-//          case 3: mem_read();
-//          case 4: mem_write();
-//          case 5: led_command();   
-    }
+void validar_trama(){
+    
 }
 
 void main(void)
@@ -124,13 +180,13 @@ void main(void)
     REG_FW_STATUS = 0;
     uart1_init(UART1_SIM_BAUD_DIV);
     uart1_set_rts(1);
-
-    int i = 0;
+    char c;
     uint16_t command=0;
     for (;;) {
         uart1_getc(&c);
         command = command << 8 | c;
         procesar_trama(command);
-        respuesta();
+        validar_trama();
+        procesar_command();
     }
 }
