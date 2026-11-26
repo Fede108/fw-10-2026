@@ -1,1 +1,1 @@
-APP_SRC=tests/test_adc2.c APP_MARCH=rv32i CORRUPT= STANDALONE=
+APP_SRC=app/test_uart_serial.c APP_MARCH=rv32i CORRUPT= STANDALONE=

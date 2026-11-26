@@ -4,7 +4,7 @@
 baud 32
 gap 0
 skid 2
-timeout 600000
+timeout 900000
 
 # ===== comandos correctos =====
 

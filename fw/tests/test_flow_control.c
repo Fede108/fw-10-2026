@@ -33,14 +33,22 @@ static void flow_control(void)
          * Pensar con cuanto margen: despues de bajar RTS todavia pueden llegar hasta 3
          * bytes (el que estaba en curso y 'skid' = 2), y mientras procesar_lento() corre
          * entran hasta 3 mas. El FIFO tiene UART1_FIFO_DEPTH (16) bytes. */
-        (void)level;
+        if(level > 10){
+            uart1_set_rts(0);
+            rts_on = 0;
+        }
+    
     } else {
         /* TODO hito 1: si el FIFO ya se vacio lo suficiente, volver a subir RTS
          * (uart1_set_rts(1)) y anotarlo en rts_on.
          *
          * Pensar: el nivel para volver a subir tiene que ser menor que el de bajar, si no
          * RTS oscila con cada byte. */
-        (void)level;
+        
+        if(level < 11){
+            uart1_set_rts(1);
+            rts_on = 1;
+        }
     }
 }
 
@@ -56,11 +64,8 @@ static uint8_t rx_byte(void)
 
 void main(void)
 {
-    REG_FW_STATUS = 0;
-    uart1_init(UART1_SIM_BAUD_DIV);
-    uart1_set_rts(1);
-    rts_on = 1;
-
+   
+    REG_UART1_CTRL = 0x1;
     for (;;) {
         uint32_t lo  = rx_byte();
         uint32_t hi  = rx_byte();

@@ -12,7 +12,7 @@
 void uart1_init(uint32_t baud_div)
 {
     /* TODO hito 3.b: programar BAUD_DIV y limpiar los flags de error. */
-    REG_UART1_CTRL = REG_UART1_CTRL | UART1_CTRL_CLR_ERR;       
+    REG_UART1_CTRL = UART1_CTRL_CLR_ERR;       
     REG_UART1_BAUD_DIV = baud_div;
 }
 
@@ -71,6 +71,8 @@ uint32_t uart1_errors(void)
     return errors; 
 }
 
+static int rts_state;
+
 void uart1_clear_errors(void)
 {
     /* TODO hito 3.b: pulsar CLR_ERR en CTRL sin cambiar el estado de RTS. */
@@ -78,9 +80,10 @@ void uart1_clear_errors(void)
 }
 
 /* ---- TP6 ---- */
-
 void uart1_set_rts(int ready)
 {
-    /* TODO TP6 */
-    (void)ready;
+    if(ready & 1)
+        REG_UART1_CTRL = UART1_CTRL_RTS;
+    else 
+        REG_UART1_CTRL = ~UART1_CTRL_RTS;
 }
