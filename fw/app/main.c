@@ -27,22 +27,47 @@
  * (el del TP5; uart1_set_rts() es del hito 1).
  */
 #include "uart1.h"
+#include "strutils.h"
 #include "cmd_protocol_defs.h"
+#include "clock.h"
 
-static uint8_t payload[1032];
-static uint8_t resp[1032];
-static int length;
-char ready;
+#define HDR_B0      0xA5
+#define HDR_B1      0x5A
+#define FOOTER_B    0xC3
 
-typedef struct{
-    uint16_t length;
-    uint16_t footer;
-    uint8_t  payload[1032];
+#define MAX_PAYLOAD  1032
+#define MIN_LENGTH   2
+#define MAX_SAMPLES  256
+#define SILENCE_CLOCKS  40000u
+
+typedef enum {
+    RX_HDR0, RX_HDR1, RX_LEN_LSB, RX_LEN_MSB, RX_PAYLOAD, RX_CRC, RX_FOOTER
+} rx_state_t;
+
+typedef struct {
+    rx_state_t state;
+    uint16_t   length;
+    uint16_t   idx;
+    uint8_t    crc;
+    uint8_t    status;
+    uint8_t    ready;
+    uint8_t    payload[MAX_PAYLOAD];
+} rx_packet;
+
+typedef enum {
+    TX_HDR, TX_PAYLOAD, TX_CRC
+} tx_state_t;
+
+typedef struct {
+    tx_state_t state;
+    uint16_t size;
+    uint16_t idx;
+    uint8_t  flag;
+    uint8_t  status;
+    uint8_t  opcode;
     uint8_t  crc;
-} request_paquet;
-
-typedef enum {HDR, LEN_LSB, LEN_MSB, PAYLOAD} state_t;
-static state_t st = HDR;
+    uint8_t  payload[MAX_PAYLOAD];
+} tx_packet;
 
 static inline uint16_t read_le16(const uint8_t *p)
 {
@@ -57,136 +82,163 @@ static inline uint32_t read_le32(const uint8_t *p)
          | ((uint32_t)p[3] << 24);
 }
 
-void procesar_trama(uint16_t c, request_paquet *req)
+void procesar_trama(rx_packet *rx, uint8_t b)
 {
-    static int idx = 0;
-    switch (st) {
-    
-        case HDR: 
-            if(c == 0xA55A){
-                st = LEN_LSB;
-            }
-            break;
+    switch (rx->state) {
 
-        case LEN_LSB:
-            length = (uint8_t)c;
-            st = LEN_MSB;
-            break;
+    case RX_HDR0:
+        if (b == HDR_B0) rx->state = RX_HDR1;
+        rx->status = STATUS_OK;          /* fresh frame: clear old error */
+        rx->length = 0;
+        rx->ready  = 0;
+        break;
 
-        case LEN_MSB:
-            req->length |= ((uint16_t)(uint8_t)c << 8);
-            idx = 0;
-            st = PAYLOAD;
-            break;
+    case RX_HDR1:
+        if (b == HDR_B1) {
+            rx->state  = RX_LEN_LSB;
+        } else if (b != HDR_B0) {            /* A5 A5 5A still syncs */
+            rx->state = RX_HDR0;
+        }
+        break;
 
-        case PAYLOAD:
-            if(req->length<2 || req->length >1032){
-                ready = 1;
-                st = HDR;
-            }
-            payload[idx++] = (uint8_t)c;
-            if (idx == length + 3){ 
-                st = HDR;
-                ready = 1;
-            }
+    case RX_LEN_LSB:
+        rx->length = b;
+        rx->state  = RX_LEN_MSB;
+        break;
+
+    case RX_LEN_MSB:
+        rx->length |= (uint16_t)b << 8;
+        if (rx->length < MIN_LENGTH || rx->length > MAX_PAYLOAD) {
+            rx->status = STATUS_ERROR_LENGTH;
+            rx->ready  = 1;                  /* report the error... */
+            rx->state  = RX_HDR0;            /* ...and hunt for a new header */
+        } else {
+            rx->idx   = 0;
+            rx->state = RX_PAYLOAD;
+        }
+        break;
+
+    case RX_PAYLOAD:
+        rx->payload[rx->idx++] = b;
+        if (rx->idx == rx->length) rx->state = RX_CRC;
+        break;
+
+    case RX_CRC:
+        rx->crc   = b;
+        rx->state = RX_FOOTER;
+        break;
+
+    case RX_FOOTER:
+        if (b != FOOTER_B) rx->status = STATUS_ERROR_LENGTH;
+        rx->ready = 1;
+        rx->state = RX_HDR0;
+        break;
     }
 }
 
-typedef enum {IDLE, HDR_OPC, PAYLOAD, CRC} s_state;
-static s_state s = HDR_OPC;
-
-void send_resp(int size, uint8_t status)
+void send_resp(tx_packet *tx)
 {
-    static int idx = 0;
-
-    switch (s) {
-        case IDLE:
-            if(rsta.flag)
-                s = HDR_OPC;
-            break;
-
-        case HDR_OPC:
-            
+    switch (tx->state) {
+        case TX_HDR:
             uart1_putc(0xA5);
             uart1_putc(0x5A);
-            uar1_putc(rsta.opcode);
-            uart1_putc(rsta.status);
+            uart1_putc(tx->opcode);
+            uart1_putc(tx->status);
             
-            s = PAYLOAD;
+            tx->status = TX_PAYLOAD;
+            tx->idx = 0;
             break;
 
-        case PAYLOAD:
-        
-            uart1_putc(rsta.pay[idx]);
-            if(idx==size)
-                s = CRC;
-            
-            break;
+        case TX_PAYLOAD:
+            uart1_putc(tx->payload[2 + tx->idx++]);
+            if (tx->idx == tx->size) tx->state = TX_CRC;
+        break;
 
-        case CRC:
-            uart1_putc(rsta.crc);
-            s = HDR_OPC;
-            rsta.flag = 0;
+        case TX_CRC:
+            uart1_putc(tx->crc);
+            tx->state = TX_HDR;
+            tx->flag  = 0;
+            break;
+    }    
+}
+
+static uint8_t adc_acquisition(const rx_packet *rx, tx_packet *tx)
+{
+    if (rx->length < 7) return STATUS_ERROR_LENGTH;
+
+    uint32_t clk_divider = read_le32(&rx->payload[1]);
+    uint16_t size        = read_le16(&rx->payload[5]);
+
+    if (size > MAX_SAMPLES || size < 1) return STATUS_ERROR_INVALID_PARAM;
+
+    adc_read(tx->payload + 2, size);
+    tx->size = size;
+    return STATUS_OK;
+}
+
+static uint8_t procesar_comando(const rx_packet *rx, tx_packet *tx)
+{
+    tx->opcode = rx->payload[0] | 0x80;
+    tx->size   = 0;
+    tx->flag   = 1;
+    switch (rx->payload[0]) {
+    case 1:  return adc_acquisition(rx, tx);
+    /* case 2: dma_transfer, 3: mem_read, 4: mem_write, 5: led_command */
+    default: return STATUS_ERROR_UNKNOWN_OPCODE;
     }
 }
 
-typedef struct{
-    uint16_t size;
-    uint8_t  flag;
-    uint8_t  status;
-    uint8_t  opcode;
-    uint8_t  crc;
-    uint8_t  pay[1032];
-} ack_packet;
-
-static ack_packet rsta;
-
-void adc_acquisition()
+static uint8_t validar_trama(const rx_packet *rx)
 {
-    uint32_t clk_divider = read_le32(&payload[1]);
-    uint16_t size        = read_le16(&payload[5]);
-    adc_read(rsta.pay, size);
-    rsta.size   = size;
-    rsta.opcode = payload[0] | 0x80;
-    rsta.status = 0;
-    rsta.flag   = 1;
-}
-
-void procesar_command(void)
-{
-    if (ready) {
-        ready = 0; // Clear flag immediately so it only executes once
-        print_str("ready");
-        print_hex(payload[0], 1);
-
-
-        switch (payload[0]) {
-            case 1: adc_acquisition(); break;
-    //        case 2: dma_transfer();    break;
-    //        case 3: mem_read();        break;
-    //        case 4: mem_write();       break;
-    //        case 5: led_command();     break;
-            default: break;
-        }
-    }
-}
-
-void validar_trama(){
-    
+    if (rx->status)                        
+        return rx->status; 
+    if (str_crc8(rx->payload, rx->length) != rx->crc)   
+        return STATUS_ERROR_CRC;
+    return STATUS_OK;                                  
 }
 
 void main(void)
-{
+{   
+    char c;
+    static rx_packet rx;
+    static tx_packet tx;
+    static uint32_t last_rx;
+
     REG_FW_STATUS = 0;
     uart1_init(UART1_SIM_BAUD_DIV);
     uart1_set_rts(1);
-    char c;
-    uint16_t command=0;
+    
+    rx.state = RX_HDR0;
+    tx.flag = 0;
+
     for (;;) {
-        uart1_getc(&c);
-        command = command << 8 | c;
-        procesar_trama(command);
-        validar_trama();
-        procesar_command();
+        
+        if(uart1_getc(&c)) {
+            last_rx = clock_cycles();
+            procesar_trama(&rx, c);
+        } else {
+            if (rx.state != RX_HDR0 && rx.state != RX_HDR1 && clock_elapsed(last_rx) > SILENCE_CLOCKS) 
+                rx.state = RX_HDR0;   
+        }
+        
+        if(rx.ready){
+            uart1_set_rts(0);
+            tx.status = validar_trama(&rx);
+            rx.ready = 0;
+
+            if(tx.status == STATUS_OK){
+               tx.status = procesar_comando(&rx, &tx);
+            } else {
+               tx.opcode = 0x80; tx.size = 0; tx.flag=1;
+            }
+              
+            tx.payload[0] = tx.opcode;
+            tx.payload[1] = tx.status;
+            tx.crc = str_crc8(tx.payload, tx.size + 2);
+            uart1_set_rts(1);
+        }
+       
+        if (tx.flag) 
+            send_resp(&tx);
     }
 }
