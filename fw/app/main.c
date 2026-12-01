@@ -30,73 +30,24 @@
 #include "strutils.h"
 #include "cmd_protocol_defs.h"
 #include "clock.h"
-
-#define HDR_B0      0xA5
-#define HDR_B1      0x5A
-#define FOOTER_B    0xC3
-
-#define MAX_PAYLOAD  1032
-#define MIN_LENGTH   2
-#define MAX_SAMPLES  256
-#define SILENCE_CLOCKS  40000u
-
-typedef enum {
-    RX_HDR0, RX_HDR1, RX_LEN_LSB, RX_LEN_MSB, RX_PAYLOAD, RX_CRC, RX_FOOTER
-} rx_state_t;
-
-typedef struct {
-    rx_state_t state;
-    uint16_t   length;
-    uint16_t   idx;
-    uint8_t    crc;
-    uint8_t    status;
-    uint8_t    ready;
-    uint8_t    payload[MAX_PAYLOAD];
-} rx_packet;
-
-typedef enum {
-    TX_HDR, TX_PAYLOAD, TX_CRC
-} tx_state_t;
-
-typedef struct {
-    tx_state_t state;
-    uint16_t size;
-    uint16_t idx;
-    uint8_t  flag;
-    uint8_t  status;
-    uint8_t  opcode;
-    uint8_t  crc;
-    uint8_t  payload[MAX_PAYLOAD];
-} tx_packet;
-
-static inline uint16_t read_le16(const uint8_t *p)
-{
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-}
-
-static inline uint32_t read_le32(const uint8_t *p)
-{
-    return  (uint32_t)p[0]
-         | ((uint32_t)p[1] << 8)
-         | ((uint32_t)p[2] << 16)
-         | ((uint32_t)p[3] << 24);
-}
+#include "comandos.h"
 
 void procesar_trama(rx_packet *rx, uint8_t b)
 {
     switch (rx->state) {
 
     case RX_HDR0:
-        if (b == HDR_B0) rx->state = RX_HDR1;
+        if (b == PKT_HEADER_0) rx->state = RX_HDR1;
         rx->status = STATUS_OK;          /* fresh frame: clear old error */
         rx->length = 0;
         rx->ready  = 0;
+        rx->idx    = 0;
         break;
 
     case RX_HDR1:
-        if (b == HDR_B1) {
+        if (b == PKT_HEADER_1) {
             rx->state  = RX_LEN_LSB;
-        } else if (b != HDR_B0) {            /* A5 A5 5A still syncs */
+        } else if (b != PKT_HEADER_1) {            /* A5 A5 5A still syncs */
             rx->state = RX_HDR0;
         }
         break;
@@ -112,10 +63,9 @@ void procesar_trama(rx_packet *rx, uint8_t b)
             rx->status = STATUS_ERROR_LENGTH;
             rx->ready  = 1;                  /* report the error... */
             rx->state  = RX_HDR0;            /* ...and hunt for a new header */
-        } else {
-            rx->idx   = 0;
+        } else 
             rx->state = RX_PAYLOAD;
-        }
+        
         break;
 
     case RX_PAYLOAD:
@@ -125,11 +75,20 @@ void procesar_trama(rx_packet *rx, uint8_t b)
 
     case RX_CRC:
         rx->crc   = b;
-        rx->state = RX_FOOTER;
+        rx->state = RX_FOOTER0;
         break;
 
-    case RX_FOOTER:
-        if (b != FOOTER_B) rx->status = STATUS_ERROR_LENGTH;
+    case RX_FOOTER0:
+        if (b != PKT_FOOTER_0){
+            rx->status = STATUS_ERROR_LENGTH;
+            rx->ready = 1;
+            rx->state = RX_HDR0;
+        } else
+            rx->state = RX_FOOTER0;
+        break;
+
+    case RX_FOOTER1:
+        if (b != PKT_FOOTER_1) rx->status = STATUS_ERROR_LENGTH;
         rx->ready = 1;
         rx->state = RX_HDR0;
         break;
@@ -142,38 +101,30 @@ void send_resp(tx_packet *tx)
         case TX_HDR:
             uart1_putc(0xA5);
             uart1_putc(0x5A);
-            uart1_putc(tx->opcode);
+            uint16_t length = tx->size + 2;
+            uart1_putc((uint8_t)length);
+    //        uart1_putc((uint8_t)(length>>8));
             uart1_putc(tx->status);
-            
-            tx->status = TX_PAYLOAD;
+            uart1_putc(tx->opcode);
+    
+            print_str(tx->opcode);
+            tx->state = TX_PAYLOAD;
             tx->idx = 0;
             break;
 
         case TX_PAYLOAD:
+            if (tx->idx >= tx->size) tx->state = TX_CRC;
             uart1_putc(tx->payload[2 + tx->idx++]);
-            if (tx->idx == tx->size) tx->state = TX_CRC;
         break;
 
         case TX_CRC:
             uart1_putc(tx->crc);
+            uart1_putc(0xC3);
+            uart1_putc(0x3C);
             tx->state = TX_HDR;
             tx->flag  = 0;
             break;
     }    
-}
-
-static uint8_t adc_acquisition(const rx_packet *rx, tx_packet *tx)
-{
-    if (rx->length < 7) return STATUS_ERROR_LENGTH;
-
-    uint32_t clk_divider = read_le32(&rx->payload[1]);
-    uint16_t size        = read_le16(&rx->payload[5]);
-
-    if (size > MAX_SAMPLES || size < 1) return STATUS_ERROR_INVALID_PARAM;
-
-    adc_read(tx->payload + 2, size);
-    tx->size = size;
-    return STATUS_OK;
 }
 
 static uint8_t procesar_comando(const rx_packet *rx, tx_packet *tx)
@@ -182,9 +133,12 @@ static uint8_t procesar_comando(const rx_packet *rx, tx_packet *tx)
     tx->size   = 0;
     tx->flag   = 1;
     switch (rx->payload[0]) {
-    case 1:  return adc_acquisition(rx, tx);
-    /* case 2: dma_transfer, 3: mem_read, 4: mem_write, 5: led_command */
-    default: return STATUS_ERROR_UNKNOWN_OPCODE;
+        case 1: return adc_acquisition(rx, tx);
+        case 2: return dma_transfer(rx, tx); 
+        case 3: return mem_read(rx, tx);
+        case 4: return mem_write(rx, tx);
+        case 5: return led_command(rx, tx);
+        default: return STATUS_ERROR_UNKNOWN_OPCODE;
     }
 }
 
