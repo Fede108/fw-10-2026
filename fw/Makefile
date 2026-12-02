@@ -41,7 +41,7 @@ INSTALL  ?= 1
 
 # ---------------- Toolchain: /opt/riscv o el disponible en PATH ----------------
 RISCV_BIN ?= $(if $(shell command -v riscv64-unknown-elf-gcc 2>/dev/null),,/opt/riscv/bin/)
-CROSS     ?= $(RISCV_BIN)riscv64-unknown-elf-
+CROSS     ?= riscv-none-elf-
 CC      = $(CROSS)gcc
 OBJCOPY = $(CROSS)objcopy
 OBJDUMP = $(CROSS)objdump

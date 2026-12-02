@@ -70,6 +70,7 @@ void procesar_trama(rx_packet *rx, uint8_t b)
 
     case RX_PAYLOAD:
         rx->payload[rx->idx++] = b;
+        if(rx->idx==1)print_hex(rx->payload[0], 2);
         if (rx->idx == rx->length) rx->state = RX_CRC;
         break;
 
@@ -80,7 +81,7 @@ void procesar_trama(rx_packet *rx, uint8_t b)
 
     case RX_FOOTER0:
         if (b != PKT_FOOTER_0){
-            rx->status = STATUS_ERROR_LENGTH;
+      //      rx->status = STATUS_ERROR_LENGTH;
             rx->ready = 1;
             rx->state = RX_HDR0;
         } else
@@ -88,7 +89,7 @@ void procesar_trama(rx_packet *rx, uint8_t b)
         break;
 
     case RX_FOOTER1:
-        if (b != PKT_FOOTER_1) rx->status = STATUS_ERROR_LENGTH;
+    //    if (b != PKT_FOOTER_1) rx->status = STATUS_ERROR_LENGTH;
         rx->ready = 1;
         rx->state = RX_HDR0;
         break;
@@ -101,20 +102,19 @@ void send_resp(tx_packet *tx)
         case TX_HDR:
             uart1_putc(0xA5);
             uart1_putc(0x5A);
-            uint16_t length = tx->size + 2;
+            uint16_t length = tx->size + 3;
             uart1_putc((uint8_t)length);
-    //        uart1_putc((uint8_t)(length>>8));
-            uart1_putc(tx->status);
+            uart1_putc((uint8_t)(length>>8));
             uart1_putc(tx->opcode);
+            uart1_putc(tx->status);
     
-            print_str(tx->opcode);
             tx->state = TX_PAYLOAD;
             tx->idx = 0;
             break;
 
         case TX_PAYLOAD:
             if (tx->idx >= tx->size) tx->state = TX_CRC;
-            uart1_putc(tx->payload[2 + tx->idx++]);
+            else uart1_putc(tx->payload[2 + tx->idx++]);
         break;
 
         case TX_CRC:
@@ -146,8 +146,8 @@ static uint8_t validar_trama(const rx_packet *rx)
 {
     if (rx->status)                        
         return rx->status; 
-    if (str_crc8(rx->payload, rx->length) != rx->crc)   
-        return STATUS_ERROR_CRC;
+   // if (str_crc8(rx->payload, rx->length-1) != rx->crc)   
+    //    return STATUS_ERROR_CRC;
     return STATUS_OK;                                  
 }
 
@@ -183,7 +183,7 @@ void main(void)
             if(tx.status == STATUS_OK){
                tx.status = procesar_comando(&rx, &tx);
             } else {
-               tx.opcode = 0x80; tx.size = 0; tx.flag=1;
+               tx.opcode = 0x80; tx.size = 10; tx.flag=1;
             }
               
             tx.payload[0] = tx.opcode;

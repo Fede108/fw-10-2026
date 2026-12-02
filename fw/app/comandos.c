@@ -1,4 +1,7 @@
 #include "comandos.h"
+#include "adc.h"
+#include "dma.h"
+#include "led.h"
 
 uint8_t adc_acquisition(const rx_packet *rx, tx_packet *tx)
 {
@@ -10,8 +13,8 @@ uint8_t adc_acquisition(const rx_packet *rx, tx_packet *tx)
     if (n < 1 || n > MAX_SAMPLES)  return STATUS_ERROR_INVALID_PARAM;
 
     adc_init(clk_divider);
-    adc_read(tx->payload + 2, n);          
-    tx->size = n;
+    adc_read((uint32_t*)(tx->payload) + 2, n);          
+    tx->size = n*4;
     return STATUS_OK;
 }
 
@@ -46,10 +49,18 @@ uint8_t dma_transfer(const rx_packet *rx, tx_packet *tx)
     uint32_t bytes = size_words << 2;
     if (!valid_addr(src_addr, bytes) || !valid_addr(dst_addr, bytes))
         return STATUS_ERROR_INVALID_PARAM;
-
-    dma_copy(src_addr, dst_addr, size_words);
+    
+    dma_copy((uint32_t *)src_addr, (uint32_t *)dst_addr, size_words);
     
     return STATUS_OK;
+}
+
+static inline void write_le32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
 }
 
 uint8_t mem_read(const rx_packet *rx, tx_packet *tx)
@@ -68,9 +79,10 @@ uint8_t mem_read(const rx_packet *rx, tx_packet *tx)
     if(!valid_addr(addr, length_words<<2))
         return STATUS_ERROR_INVALID_PARAM;
 
-    for(uint16_t i = 0; i<length_words; i++){
-            *((uint32_t*)tx->payload + i + 2) = *((volatile uint32_t*)addr + i);
-    }
+    const volatile uint32_t *src = (const volatile uint32_t *)addr;
+    for (uint16_t i = 0; i < length_words; i++)
+        write_le32(&tx->payload[i*4 + 2], src[i]);
+
 
     tx->size = length_words << 2;
     return STATUS_OK;
@@ -89,7 +101,7 @@ uint8_t mem_write(const rx_packet *rx, tx_packet *tx)
 
     if(!valid_addr(addr, n<<2))
         return STATUS_ERROR_INVALID_PARAM;
-
+    
     for(uint16_t i = 0; i<n; i++){
           *((volatile uint32_t*)addr + i) = read_le32(&rx->payload[MEMW_OFF_DATA + i*4]);
     }
