@@ -38,22 +38,24 @@ void procesar_trama(rx_packet *rx, uint8_t b)
 
     case RX_HDR0:
         if (b == PKT_HEADER_0) rx->state = RX_HDR1;
-        rx->status = STATUS_OK;          /* fresh frame: clear old error */
+        rx->status = STATUS_OK;    
         rx->length = 0;
         rx->ready  = 0;
         rx->idx    = 0;
+        rx->payload[0] = 0;
         break;
 
     case RX_HDR1:
         if (b == PKT_HEADER_1) {
             rx->state  = RX_LEN_LSB;
-        } else if (b != PKT_HEADER_1) {            /* A5 A5 5A still syncs */
+        } else if (b != PKT_HEADER_1) {  
             rx->state = RX_HDR0;
         }
         break;
 
     case RX_LEN_LSB:
         rx->length = b;
+        rx->payload[0] = 0;
         rx->state  = RX_LEN_MSB;
         break;
 
@@ -61,9 +63,11 @@ void procesar_trama(rx_packet *rx, uint8_t b)
         rx->length |= (uint16_t)b << 8;
         if (rx->length < MIN_LENGTH || rx->length > MAX_PAYLOAD) {
             rx->status = STATUS_ERROR_LENGTH;
-            rx->ready  = 1;                  /* report the error... */
-            rx->state  = RX_HDR0;            /* ...and hunt for a new header */
-        } else 
+            rx->ready  = 1;            
+            rx->state  = RX_HDR0;       
+            rx->length = 0;
+        } 
+        else 
             rx->state = RX_PAYLOAD;
         
         break;
@@ -71,7 +75,7 @@ void procesar_trama(rx_packet *rx, uint8_t b)
     case RX_PAYLOAD:
         rx->payload[rx->idx++] = b;
     //    if(rx->idx==1)print_hex(rx->payload[0], 2);
-        if (rx->idx == rx->length) rx->state = RX_CRC;
+        if (rx->idx == rx->length) rx->state = RX_FOOTER0;
         break;
 
     case RX_CRC:
@@ -81,19 +85,37 @@ void procesar_trama(rx_packet *rx, uint8_t b)
 
     case RX_FOOTER0:
         if (b != PKT_FOOTER_0){
-      //      rx->status = STATUS_ERROR_LENGTH;
+            rx->status = STATUS_ERROR_LENGTH;
             rx->ready = 1;
             rx->state = RX_HDR0;
         } else
-            rx->state = RX_FOOTER0;
+            rx->state = RX_FOOTER1;
         break;
 
     case RX_FOOTER1:
-    //    if (b != PKT_FOOTER_1) rx->status = STATUS_ERROR_LENGTH;
+        if (b != PKT_FOOTER_1) rx->status = STATUS_ERROR_LENGTH;
         rx->ready = 1;
         rx->state = RX_HDR0;
         break;
     }
+}
+
+void hdr_payload(rx_packet *rx, uint8_t b)
+{
+    static uint8_t saw_hdr0 = 0;
+    if(rx->state != RX_PAYLOAD ) return;
+    if (b == 0xA5 && !saw_hdr0)
+        saw_hdr0 = 1;
+    else if(b == 0x5A && saw_hdr0){
+        saw_hdr0 = 0;
+        rx->state = RX_LEN_LSB;
+        rx->ready = 1;
+        rx->length = 0;
+        rx->idx = 0;
+    }
+    else 
+        saw_hdr0 = 0;
+
 }
 
 void send_resp(tx_packet *tx)
@@ -144,11 +166,14 @@ static uint8_t procesar_comando(const rx_packet *rx, tx_packet *tx)
 
 static uint8_t validar_trama(const rx_packet *rx)
 {
-    if (rx->status)                        
-        return rx->status; 
-//    if (str_crc8(rx->payload, rx->length-1) != rx->crc)   
-  //      return STATUS_ERROR_CRC;
-    return STATUS_OK;                                  
+    if(rx->length == 0)
+        return STATUS_ERROR_LENGTH;
+    if (str_crc8(rx->payload, rx->length-1) != rx->payload[rx->length - 1]){   
+        print_str("error crc");
+        return STATUS_ERROR_CRC;
+    }
+    else 
+        return rx->status;
 }
 
 void main(void)
@@ -170,6 +195,7 @@ void main(void)
         if(uart1_getc(&c)) {
             last_rx = clock_cycles();
             procesar_trama(&rx, c);
+            hdr_payload(&rx, c);
         } else {
             if (rx.state != RX_HDR0 && rx.state != RX_HDR1 && clock_elapsed(last_rx) > SILENCE_CLOCKS) 
                 rx.state = RX_HDR0;   
@@ -183,7 +209,12 @@ void main(void)
             if(tx.status == STATUS_OK){
                tx.status = procesar_comando(&rx, &tx);
             } else {
-               tx.opcode = 0x80; tx.size = 10; tx.flag=1;
+                if(rx.payload[0] < 0x06) 
+                    tx.opcode = 0x80 | rx.payload[0]; 
+                else
+                    tx.opcode = 0x80;
+             
+                tx.size = 0; tx.flag=1;
             }
               
             tx.payload[0] = tx.opcode;
