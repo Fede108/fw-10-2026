@@ -20,9 +20,14 @@ uint8_t adc_acquisition(const rx_packet *rx, tx_packet *tx)
 
 static uint8_t in_region(uint32_t addr, uint32_t size, uint32_t start, uint32_t rsize)
 {
-    return addr >= start &&
-           size <= rsize &&
+    return addr >= start && addr <= start+rsize && size <= rsize &&
            addr + size <= start + rsize;
+}
+
+static uint8_t mcu_reset_region(uint32_t addr, uint32_t size)
+{
+    if(addr <= 0x40014 && addr+size >= 0x40014)
+        return 1; 
 }
 
 static uint8_t valid_addr(uint32_t addr, uint32_t size)
@@ -49,7 +54,10 @@ uint8_t dma_transfer(const rx_packet *rx, tx_packet *tx)
     uint32_t bytes = size_words << 2;
     if (!valid_addr(src_addr, bytes) || !valid_addr(dst_addr, bytes))
         return STATUS_ERROR_INVALID_PARAM;
-    
+ 
+   // if(mcu_reset_region(dst_addr, bytes))
+     //   return STATUS_ERROR_INVALID_PARAM;
+   
     dma_copy((uint32_t *)src_addr, (uint32_t *)dst_addr, size_words);
     
     return STATUS_OK;
@@ -80,9 +88,10 @@ uint8_t mem_read(const rx_packet *rx, tx_packet *tx)
         return STATUS_ERROR_INVALID_PARAM;
 
     const volatile uint32_t *src = (const volatile uint32_t *)addr;
-    for (uint16_t i = 0; i < length_words; i++)
-        write_le32(&tx->payload[i*4 + 2], src[i]);
-
+    for (uint16_t i = 0; i < length_words; i++){
+        if((src + i)==REG_MCU_RESET) return STATUS_ERROR_INVALID_PARAM;
+          write_le32(&tx->payload[i*4 + 2], src[i]);
+    }
 
     tx->size = length_words << 2;
     return STATUS_OK;
@@ -102,8 +111,20 @@ uint8_t mem_write(const rx_packet *rx, tx_packet *tx)
     if(!valid_addr(addr, n<<2))
         return STATUS_ERROR_INVALID_PARAM;
     
+   // if(mcu_reset_region(addr, n<<2))
+     //   return STATUS_ERROR_INVALID_PARAM;
+    print_hex(rx->payload[0], 2);
+    print_hex(rx->payload[1], 2);
+    print_hex(rx->payload[2], 2);
+    print_hex(rx->payload[3], 2);
+    print_hex(rx->payload[4], 2);
+    print_hex(addr, 8);
+
     for(uint16_t i = 0; i<n; i++){
-          *((volatile uint32_t*)addr + i) = read_le32(&rx->payload[MEMW_OFF_DATA + i*4]);
+        if(addr + i*4 == 0x40014)
+            return STATUS_ERROR_INVALID_PARAM;
+        else 
+            *((volatile uint32_t*)addr + i) = read_le32(&rx->payload[MEMW_OFF_DATA + i*4]);
     }
 
     return STATUS_OK;

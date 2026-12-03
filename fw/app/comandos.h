@@ -38,6 +38,9 @@ typedef struct {
     uint8_t  payload[MAX_PAYLOAD] __attribute__((aligned(4)));
 } tx_packet;
 
+
+// los campos se envian en formato little-endian y se guardan
+// en payload[] en el orden en el que llegan
 static inline uint16_t read_le16(const uint8_t *p)
 {
     return (uint16_t)p[0] | ((uint16_t)p[1] << 8);

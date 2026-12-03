@@ -70,7 +70,7 @@ void procesar_trama(rx_packet *rx, uint8_t b)
 
     case RX_PAYLOAD:
         rx->payload[rx->idx++] = b;
-        if(rx->idx==1)print_hex(rx->payload[0], 2);
+    //    if(rx->idx==1)print_hex(rx->payload[0], 2);
         if (rx->idx == rx->length) rx->state = RX_CRC;
         break;
 
@@ -146,8 +146,8 @@ static uint8_t validar_trama(const rx_packet *rx)
 {
     if (rx->status)                        
         return rx->status; 
-   // if (str_crc8(rx->payload, rx->length-1) != rx->crc)   
-    //    return STATUS_ERROR_CRC;
+//    if (str_crc8(rx->payload, rx->length-1) != rx->crc)   
+  //      return STATUS_ERROR_CRC;
     return STATUS_OK;                                  
 }
 
