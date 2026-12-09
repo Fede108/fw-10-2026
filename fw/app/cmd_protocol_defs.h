@@ -16,6 +16,7 @@
 #define OP_MEM_READ         0x03
 #define OP_MEM_WRITE        0x04
 #define OP_LED              0x05
+#define OP_RES_READ         0x06    /* TP7: lee el recurso compartido */
 #define OP_RESPONSE_FLAG    0x80    /* OPCODE_RESP = OPCODE_REQUEST | 0x80 */
 
 #define N_OP                (OP_LED + 1)
