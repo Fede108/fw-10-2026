@@ -153,7 +153,6 @@ static uint8_t validar_trama()
         return STATUS_ERROR_LENGTH;
 
     if (str_crc8(&rx.payload[0], rx.length-1) != rx.payload[rx.length - 1]){   
-        print_str("error crc");
         return STATUS_ERROR_CRC;
     }
     else 
@@ -192,6 +191,10 @@ int process_and_execute()
         status = cmd_exec(op, req, req_len, resp, &resp_len, MAX_RESPONSE);
     }
 
+    if(status == STATUS_ERROR_HW){
+        rx.ready = 1;
+        return 0;
+    }
     build_response(op, status, resp_len);
 
     return 0;

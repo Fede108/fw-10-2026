@@ -22,7 +22,8 @@ void cmdproc_task(void)
     static uint32_t last_rx;
     uint8_t  status;
 //    for (;;) {
-        
+       
+        if(req_ready() == 0){
         if(uart1_getc(&c)) {
             last_rx = clock_cycles();
             req_put_byte(c);
@@ -30,7 +31,8 @@ void cmdproc_task(void)
             if (req_a_medias() && clock_elapsed(last_rx) > SILENCE_CLOCKS) 
                 req_reset();   
         }
-        
+        }
+
         if(req_ready()){
             uart1_set_rts(0);
             process_and_execute();         
