@@ -19,7 +19,7 @@
 #define OP_RES_READ         0x06    /* TP7: lee el recurso compartido */
 #define OP_RESPONSE_FLAG    0x80    /* OPCODE_RESP = OPCODE_REQUEST | 0x80 */
 
-#define N_OP                (OP_LED + 1)
+#define N_OP                (OP_RES_READ + 1)
 
 #define LED_OP_SET          0x00
 #define LED_OP_GET          0x01

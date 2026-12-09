@@ -1,10 +1,8 @@
 #pragma once
 
-typedef struct task_t;
-
-typedef struct {
-    void run(*)(void);
-    task_t *next;
+typedef struct task_t {
+    void (*run)(void);
+    struct task_t *next;
 } task_t;
 
 void sched_add(task_t *t);

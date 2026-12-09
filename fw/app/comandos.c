@@ -2,6 +2,7 @@
 #include "adc.h"
 #include "dma.h"
 #include "led.h"
+#include "shared_res.h"
 #include <stddef.h>
 
 #define REG_MCU_RESET 0x40014u
@@ -174,12 +175,22 @@ static uint8_t led_command(const uint8_t *d, uint16_t req_len,
     }
 }
 
+static uint8_t res_read(const uint8_t *d, uint16_t req_len,
+                           uint32_t *resp, uint16_t *resp_len, uint16_t resp_max)
+{
+    for(int i = 0; i < N; i++)
+        read_word(resp, i);
+   
+    return STATUS_OK;
+}
+
 static const cmd_fn handlers[N_OP] = {
     [OP_ADC]  = adc_acquisition,
     [OP_DMA]  = dma_transfer,
     [OP_MEM_READ] = mem_read,
     [OP_MEM_WRITE] = mem_write,
     [OP_LED]  = led_command,
+    [OP_RES_READ] = res_read,
 };
 
 uint8_t cmd_execute(uint8_t op, const uint8_t *req, uint16_t req_len,  uint32_t *resp, 

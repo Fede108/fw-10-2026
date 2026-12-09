@@ -1,4 +1,5 @@
 #include "scheduler.h"
+#include <stddef.h>
 
 static task_t *list_end;
 static task_t *running;
@@ -29,5 +30,5 @@ void sched_step(void)
 void sched_run(void)
 {
     for(;;)
-        sched_step():
+        sched_step();
 }
