@@ -1,27 +1,19 @@
 #pragma once
 
 #include <stdint.h>
-#include "comandos.h"
+#include "cmd_protocol_defs.h"
 
-#define MAX_LENGTH  1032
-#define MIN_LENGTH   2
+void  set_cmd_executor(command_execute *cmd_exec);
 
-void init_protocol(void);
+// rx
+int     req_put_byte(uint8_t b);
+void    req_reset();
+uint8_t req_a_medias();
+uint8_t req_ready();
 
-// rx functions
-void procesar_trama(uint8_t b);
-void hdr_payload(uint8_t b);
-uint8_t trama_a_medias(void);
-uint8_t trama_ready(void);
-uint8_t validar_trama(void);
-uint8_t get_opcode(void);
-const uint8_t *req_data();
-uint16_t       req_data_len();
+// valida la trama, ejecuta el comando y arma la respuesta
+int    process_and_execute();
 
-// tx functions
-uint8_t tx_in_progess(void);
-void send_resp();
-void armar_resp(uint8_t status);
-uint8_t *resp_data();
-void resp_set_len(uint16_t len); 
-
+// tx
+uint8_t resp_pending();
+int     resp_get_byte(uint8_t *c);

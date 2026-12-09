@@ -1,22 +1,44 @@
 #include "comandos.h"
-#include "protocolo.h"
 #include "adc.h"
 #include "dma.h"
 #include "led.h"
+#include <stddef.h>
 
-uint8_t adc_acquisition()
+#define REG_MCU_RESET 0x40014u
+
+typedef uint8_t (*cmd_fn)(const uint8_t *req, uint16_t req_len,  uint32_t *resp,
+                            uint16_t *resp_len, uint16_t resp_max_bytes);
+
+// los campos se envian en formato little-endian y se guardan
+// en payload[] en el orden en el que llegan
+static inline uint16_t read_le16(const uint8_t *p)
 {
-    if (req_data_len() != ADC_LENGTH) return STATUS_ERROR_LENGTH;
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
 
-    const uint8_t *d     = req_data();
+static inline uint32_t read_le32(const uint8_t *p)
+{
+    return  (uint32_t)p[0]
+         | ((uint32_t)p[1] << 8)
+         | ((uint32_t)p[2] << 16)
+         | ((uint32_t)p[3] << 24);
+}
+
+static uint8_t adc_acquisition(const uint8_t *d, uint16_t req_len,
+                               uint32_t *resp, uint16_t *resp_len, uint16_t resp_max)
+{
+    if (req_len != ADC_LENGTH) return STATUS_ERROR_LENGTH;
+
     uint32_t clk_divider = read_le32(d + ADC_OFF_CLK_DIVIDER);
     uint16_t n           = read_le16(d + ADC_OFF_NUM_SAMPLES);
 
-    if (n < 1 || n > MAX_SAMPLES)  return STATUS_ERROR_INVALID_PARAM;
+    *resp_len = 0;
+    if (n < 1 || n > ADC_MAX_SAMPLES)  return STATUS_ERROR_INVALID_PARAM;
+    if (n * 4 > resp_max)    return STATUS_ERROR_INVALID_PARAM;
 
     adc_init(clk_divider);
-    adc_read((uint32_t *)resp_data(), n);
-    resp_set_len(n*4);
+    adc_read(resp, n);
+    *resp_len = n*4;
     return STATUS_OK;
 }
 
@@ -28,8 +50,10 @@ static uint8_t in_region(uint32_t addr, uint32_t size, uint32_t start, uint32_t 
 
 static uint8_t mcu_reset_region(uint32_t addr, uint32_t size)
 {
-    if(addr <= 0x40014 && addr+size >= 0x40014)
-        return 1; 
+    if(addr <= REG_MCU_RESET && addr+size > REG_MCU_RESET)
+        return 1;
+    else 
+        return 0;
 }
 
 static uint8_t valid_addr(uint32_t addr, uint32_t size)
@@ -39,14 +63,15 @@ static uint8_t valid_addr(uint32_t addr, uint32_t size)
         || in_region(addr, size, ADDR_START_REG_FILE, ADDR_SIZE_REG_FILE);
 }
 
-uint8_t dma_transfer()
+static uint8_t dma_transfer(const uint8_t *d, uint16_t req_len, uint32_t *resp, uint16_t *resp_len, uint16_t resp_max)
 {
-    if (req_data_len() != DMA_LENGTH) return STATUS_ERROR_LENGTH;
+    if (req_len != DMA_LENGTH) return STATUS_ERROR_LENGTH;
 
-    const uint8_t *d    = req_data();
     uint32_t src_addr   = read_le32(d + DMA_OFF_SRC);
     uint32_t dst_addr   = read_le32(d + DMA_OFF_DST);
     uint32_t size_words = read_le32(d + DMA_OFF_SIZE_WORDS);
+
+    *resp_len = 0;
 
     if (src_addr & 0x3 || dst_addr & 0x3)
         return STATUS_ERROR_INVALID_PARAM;
@@ -66,15 +91,20 @@ uint8_t dma_transfer()
     return STATUS_OK;
 }
 
-uint8_t mem_read()
+static uint8_t mem_read(const uint8_t *d, uint16_t req_len,
+                        uint32_t *resp, uint16_t *resp_len, uint16_t resp_max)
 {
-    if (req_data_len() != MEMR_LENGTH) return STATUS_ERROR_LENGTH;
+    if (req_len != MEMR_LENGTH) return STATUS_ERROR_LENGTH;
 
-    const uint8_t *d      = req_data();
     uint32_t addr         = read_le32(d + MEM_OFF_ADDR);
     uint16_t length_words = read_le16(d + MEM_OFF_NWORDS);
 
-    if(length_words < MEM_MIN_WORDS || length_words > MEM_MAX_WORDS) 
+    *resp_len = 0;
+
+    if (length_words < MEMR_MIN_WORDS || length_words > MEMR_MAX_WORDS)
+        return STATUS_ERROR_INVALID_PARAM;
+    
+    if (length_words * 4 > resp_max)
         return STATUS_ERROR_INVALID_PARAM;
     
     if (addr & 0x3)
@@ -84,26 +114,27 @@ uint8_t mem_read()
         return STATUS_ERROR_INVALID_PARAM;
 
     const volatile uint32_t *src = (const volatile uint32_t *)addr;
-    uint32_t *out = (uint32_t *)resp_data();
     for (uint16_t i = 0; i < length_words; i++){
 //        if((src + i)==REG_MCU_RESET) return STATUS_ERROR_INVALID_PARAM;
-        out[i] = src[i];
+        resp[i] = src[i];
     }
 
-    resp_set_len(length_words << 2);
+    *resp_len = length_words << 2;
     return STATUS_OK;
 }
 
-uint8_t mem_write()
+static uint8_t mem_write(const uint8_t *d, uint16_t req_len, uint32_t *resp, uint16_t *resp_len, uint16_t resp_max)
 {
-    if (req_data_len() < MEMW_OFF_DATA) return STATUS_ERROR_LENGTH;   /* new guard */
+    if (req_len < MEMW_OFF_DATA) return STATUS_ERROR_LENGTH;  
 
-    const uint8_t *d = req_data();
-    uint32_t addr    = read_le32(d + MEM_OFF_ADDR);
-    uint16_t n       = read_le16(d + MEM_OFF_NWORDS);
+    uint32_t addr = read_le32(d + MEM_OFF_ADDR);
+    uint16_t n    = read_le16(d + MEM_OFF_NWORDS);
 
-    if (n < MEM_MIN_WORDS || n > MEM_MAX_WORDS) return STATUS_ERROR_INVALID_PARAM;
-    if (req_data_len() != MEMW_LENGTH(n))     return STATUS_ERROR_LENGTH;
+    if (n < MEMW_MIN_WORDS || n > MEMW_MAX_WORDS) 
+        return STATUS_ERROR_INVALID_PARAM;
+
+    if (req_len != (MEMW_OFF_DATA + n*4))    
+        return STATUS_ERROR_LENGTH;
 
     if (addr & 0x3)
         return STATUS_ERROR_INVALID_PARAM;
@@ -111,41 +142,52 @@ uint8_t mem_write()
     if(!valid_addr(addr, n<<2))
         return STATUS_ERROR_INVALID_PARAM;
 
-   // if(mcu_reset_region(addr, n<<2))
-     //   return STATUS_ERROR_INVALID_PARAM;
- /*   print_hex(rx->payload[0], 2);
-    print_hex(rx->payload[1], 2);
-    print_hex(rx->payload[2], 2);
-    print_hex(rx->payload[3], 2);
-    print_hex(rx->payload[4], 2);
-    print_hex(addr, 8);*/
+    if(mcu_reset_region(addr, n<<2))
+        return STATUS_ERROR_INVALID_PARAM;
 
-    for(uint16_t i = 0; i<n; i++){
-        if(addr + i*4 == 0x40014)
-            return STATUS_ERROR_INVALID_PARAM;
-        else
-            *((volatile uint32_t*)addr + i) = read_le32(d + MEMW_OFF_DATA + i*4);
-    }
+    for(uint16_t i = 0; i<n; i++)
+        *((volatile uint32_t*)addr + i) = read_le32(d + MEMW_OFF_DATA + i*4);
 
+    *resp_len = 0;
     return STATUS_OK;
 }
 
-uint8_t led_command()
+static uint8_t led_command(const uint8_t *d, uint16_t req_len,
+                           uint32_t *resp, uint16_t *resp_len, uint16_t resp_max)
 {
-    const uint8_t *d = req_data();
 
     if (d[LED_OFF_OP] == LED_OP_SET) {
-        if (req_data_len() != LED_LENGTH_SET) return STATUS_ERROR_LENGTH;
+        if (req_len != LED_LENGTH_SET) return STATUS_ERROR_LENGTH;
         led_write(d[LED_OFF_VALUE]);
+        *resp_len = 0;
         return STATUS_OK;
     }
-    else if(d[LED_OFF_OP] == LED_OP_GET){
-        if (req_data_len() != LED_LENGTH_GET) return STATUS_ERROR_LENGTH;
-        resp_data()[0] = (uint8_t)(led_get_mask() & 0xFF);
-        resp_set_len(1);
+    else if(d[LED_OFF_OP] == LED_OP_GET) {
+        if (req_len != LED_LENGTH_GET) return STATUS_ERROR_LENGTH;
+        resp[0] = led_get_mask();
+        *resp_len = 1;
         return STATUS_OK;
     }
-    else
+    else {
+        *resp_len = 0;
         return STATUS_ERROR_INVALID_PARAM;
+    }
+}
+
+static const cmd_fn handlers[N_OP] = {
+    [OP_ADC]  = adc_acquisition,
+    [OP_DMA]  = dma_transfer,
+    [OP_MEM_READ] = mem_read,
+    [OP_MEM_WRITE] = mem_write,
+    [OP_LED]  = led_command,
+};
+
+uint8_t cmd_execute(uint8_t op, const uint8_t *req, uint16_t req_len,  uint32_t *resp, 
+                        uint16_t *resp_len, uint16_t resp_max_bytes)
+{
+    if (op >= N_OP || handlers[op] == NULL)
+        return STATUS_ERROR_UNKNOWN_OPCODE;
+
+    return handlers[op](req, req_len, resp, resp_len, resp_max_bytes);
 }
 
