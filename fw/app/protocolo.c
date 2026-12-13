@@ -191,10 +191,11 @@ int process_and_execute()
         status = cmd_exec(op, req, req_len, resp, &resp_len, MAX_RESPONSE);
     }
 
-    if(status == STATUS_ERROR_HW){
+    if(status == STATUS_PENDING){
         rx.ready = 1;
         return 0;
     }
+
     build_response(op, status, resp_len);
 
     return 0;

@@ -178,15 +178,15 @@ static uint8_t led_command(const uint8_t *d, uint16_t req_len,
 static uint8_t res_read(const uint8_t *d, uint16_t req_len,
                            uint32_t *resp, uint16_t *resp_len, uint16_t resp_max)
 {
-    if(res_try_lock(2) == 0){
+    if(res_try_lock(ID_RES_READ) == 0){
         for(int i = 0; i < N; i++){
             read_word(resp + i, i);
         }
         *resp_len = N*4;
-        res_unlock(2);
+        res_unlock(ID_RES_READ);
         return STATUS_OK;
     } else
-        return STATUS_ERROR_HW;
+        return STATUS_PENDING;
     
 }
 
