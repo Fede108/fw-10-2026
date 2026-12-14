@@ -29,32 +29,17 @@
 #define STATUS_ERROR_INVALID_PARAM  0x04
 #define STATUS_ERROR_HW             0x05
 
-#define MAX_REQUEST     1030
-#define MAX_RESPONSE    (256*4)
+#define MAX_REQUEST                 1030
+#define MAX_RESPONSE                (256*4)
 
 /**
  * se debe:
  *   -  retornar el status del comando recien ejecutado
  *   -  respetar el buffer de escritura con el limite maximo de la respuesta (resp_max_bytes)
- *   -  comprobar que el length del request particular sea el mismo que el req_len_bytes   
+ *   -  comprobar que el length del comando sea igual que req_len_bytes   
  */
-typedef uint8_t command_execute_fn(uint8_t op, const uint32_t *req, uint16_t req_len_bytes,
+typedef uint8_t (*command_execute_fn)(uint8_t op, const uint32_t *req, uint16_t req_len_bytes,
                                 uint32_t *resp, uint16_t *resp_len_bytes, uint16_t resp_max_bytes);
 
-
-// los campos se envian en formato little-endian 
-// usarlas en lugar de castear req a uint16_t* / uint32_t*, que es comportamiento indefinido (la direccion puede no estar alineada a 2 o 4 bytes)
-static inline uint16_t read_le16(const uint8_t *p)
-{
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-}
-
-static inline uint32_t read_le32(const uint8_t *p)
-{
-    return  (uint32_t)p[0]
-         | ((uint32_t)p[1] << 8)
-         | ((uint32_t)p[2] << 16)
-         | ((uint32_t)p[3] << 24);
-}
 
 #endif /* CMD_PROTOCOL_DEFS_H */

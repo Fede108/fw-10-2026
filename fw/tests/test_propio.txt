@@ -1,0 +1,48 @@
+baud 32
+gap 0
+skid 2
+timeout 4000000
+
+# estado inicial: LED SET 0x11. Ninguna trama corrupta puede cambiarlo.
+> A5 5A 04 00 05 00 11 9C C3 3C
+< A5 5A 03 00 85 00 20 C3 3C
+
+# ===== 1) LENGTH interrumpido por un HEADER =====
+# Llega solo el byte bajo de LENGTH (08) y arranca otra trama. Se aborta con ERROR_LENGTH
+# (opcode 0) y la nueva trama (LED GET) se procesa normalmente.
+> A5 5A 08 A5 5A 03 00 05 01 91 C3 3C
+< A5 5A 03 00 80 02 6F C3 3C
+< A5 5A 04 00 85 00 11 97 C3 3C
+
+# ===== 2) FOOTER interrumpido por un HEADER =====
+# LED SET 0x22 con CRC correcto, pero solo llega el primer byte del FOOTER (C3) y arranca
+# otra trama. ERROR_LENGTH del 0x05, el SET no se ejecuta.
+> A5 5A 04 00 05 00 22 05 C3 A5 5A 03 00 05 01 91 C3 3C
+< A5 5A 03 00 85 02 2E C3 3C
+< A5 5A 04 00 85 00 11 97 C3 3C
+
+# ===== 3) CRC y FOOTER incorrectos en la misma trama -> gana ERROR_CRC =====
+# LED SET 0x01 con CRC malo (B6) y FOOTER malo (C3 C3). Una sola respuesta, no se ejecuta.
+> A5 5A 04 00 05 00 01 B6 C3 C3
+< A5 5A 03 00 85 01 27 C3 3C
+> A5 5A 03 00 05 01 91 C3 3C
+< A5 5A 04 00 85 00 11 97 C3 3C
+
+# ===== 4) DMA que escribe en la reset region =====
+# src = 0x30000, dst = 0x40010, size = 2 palabras: la segunda caeria en REG_MCU_RESET
+# (0x40014). Se rechaza con ERROR_INVALID_PARAM sin arrancar el DMA.
+
+# Escribir 0x00000001 en 0x00030004
+> A5 5A 0C 00 04 04 00 03 00 01 00 01 00 00 00 12 C3 3C
+< A5 5A 03 00 84 00 35 C3 3C
+
+# DMA de 2 palabras desde 0x30000 hacia 0x40010 (copia 0x30004 -> 0x40014)
+> A5 5A 0E 00 02 00 00 03 00 10 00 04 00 02 00 00 00 FA C3 3C
+< A5 5A 03 00 82 04 57 C3 3C
+
+## el core sigue vivo
+> A5 5A 03 00 05 01 91 C3 3C
+< A5 5A 04 00 85 00 11 97 C3 3C
+
+# ningun byte se perdio en la UART
+expect_no_overrun

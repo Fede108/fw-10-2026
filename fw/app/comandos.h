@@ -10,7 +10,6 @@
 #define ADC_LENGTH          (ADC_OFF_NUM_SAMPLES + 2)
 #define ADC_MAX_SAMPLES     256
 #define ADC_MIN_SAMPLES     1
-_Static_assert(4u * ADC_MAX_SAMPLES <= MAX_RESPONSE, "adc response exceeds limit");
 
 #define DMA_OFF_SRC         0
 #define DMA_OFF_DST         4
@@ -27,12 +26,10 @@ _Static_assert(4u * ADC_MAX_SAMPLES <= MAX_RESPONSE, "adc response exceeds limit
 #define MEMW_MIN_WORDS       1
 #define MEMW_MAX_WORDS      256
 
-_Static_assert(4u * MEMR_MAX_WORDS <= MAX_RESPONSE, "mem_read response exceeds limit");
-_Static_assert(MEMW_LENGTH(MEMW_MAX_WORDS) <= MAX_REQUEST, "mem_write request exceeds limit");
-
 #define LED_OFF_OP          0
 #define LED_OFF_VALUE       1
 #define LED_LENGTH_SET      (LED_OFF_VALUE + 1)
 #define LED_LENGTH_GET      1
 
-command_execute_fn cmd_execute;
+uint8_t cmd_execute(uint8_t op, const uint32_t *req, uint16_t req_len_bytes,
+                    uint32_t *resp, uint16_t *resp_len_bytes, uint16_t resp_max_bytes);

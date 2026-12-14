@@ -12,8 +12,10 @@ static uint32_t max = 0;
 void max_time(uint32_t t0, uint32_t t1)
 {
     uint32_t candidate = t1 - t0;
-    if(candidate > max)
+    if(candidate > max){
         max = candidate;
+        print_hex(max, 8);
+    }
 }
 
 void main(void)
@@ -47,10 +49,9 @@ void main(void)
             uart1_set_rts(0);
             t0 = clock_cycles();
             process_and_execute();
-            uart1_set_rts(1);
             t1 = clock_cycles();
-            max_time(t0, t1);
             uart1_set_rts(1);
+            max_time(t0, t1);
         }
         
         if(resp_pending()){
@@ -58,6 +59,5 @@ void main(void)
             uart1_putc(c);
         }
 
-        print_hex(max, 4);
     }
 }

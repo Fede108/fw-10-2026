@@ -4,7 +4,7 @@
 #include "led.h"
 #include <stddef.h>
 
-#define REG_MCU_RESET 0x40014u
+#define MCU_RESET_ADDR 0x40014u
 
 static uint8_t adc_acquisition(const uint32_t *req, uint16_t req_len_bytes,
                                uint32_t *resp, uint16_t *resp_len_bytes, uint16_t resp_max_bytes)
@@ -31,7 +31,7 @@ static uint8_t in_region(uint32_t addr, uint32_t size, uint32_t start, uint32_t 
 
 static uint8_t mcu_reset_region(uint32_t addr, uint32_t size)
 {
-    if(addr <= REG_MCU_RESET && addr+size > REG_MCU_RESET)
+    if(addr <= MCU_RESET_ADDR && addr+size > MCU_RESET_ADDR)
         return 1;
     else 
         return 0;
@@ -64,8 +64,8 @@ static uint8_t dma_transfer(const uint32_t *req, uint16_t req_len_bytes, uint32_
     if (!valid_addr(src_addr, size_bytes) || !valid_addr(dst_addr, size_bytes))
         return STATUS_ERROR_INVALID_PARAM;
 
-   // if(mcu_reset_region(dst_addr, bytes))
-     //   return STATUS_ERROR_INVALID_PARAM;
+    if(mcu_reset_region(dst_addr, size_bytes))
+        return STATUS_ERROR_INVALID_PARAM;
 
     dma_copy((uint32_t *)src_addr, (uint32_t *)dst_addr, size_words);
 
