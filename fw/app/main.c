@@ -47,11 +47,8 @@ void main(void)
         
         if(req_ready()){
             uart1_set_rts(0);
-            t0 = clock_cycles();
             process_and_execute();
-            t1 = clock_cycles();
             uart1_set_rts(1);
-            max_time(t0, t1);
         }
         
         if(resp_pending()){

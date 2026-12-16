@@ -27,7 +27,7 @@ typedef union {
     struct {                             
         uint8_t  pad[RX_PAD];
         uint8_t  opcode;                    // byte 3
-        uint32_t data[WORDS(MAX_REQUEST + CRC_LEN)];    // byte 4: data + crc
+        uint32_t data[WORDS(MAX_REQUEST + CRC_LEN)];    // byte 4 
     };
 } rx_payload_t;
 
@@ -54,7 +54,7 @@ typedef union {
         uint8_t  pad[TX_PAD];
         uint8_t  opcode;                    // byte 2
         uint8_t  status;                    // byte 3
-        uint32_t data[WORDS(MAX_RESPONSE + CRC_LEN)];   // byte 4: data + crc
+        uint32_t data[WORDS(MAX_RESPONSE + CRC_LEN)];   // byte 4
     };
 } tx_payload_t;
 

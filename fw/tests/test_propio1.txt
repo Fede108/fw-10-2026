@@ -1,0 +1,84 @@
+# 2 casos por comando (uno OK, uno con error)
+# despues de cada error se verifica que NO se ejecuto nada (leyendo memoria o el LED).
+# Las respuestas de ADC usan 'xx' para las muestras y 'crc' para el CRC (lo calcula el testbench);
+
+baud 32
+gap 0
+skid 2
+timeout 4000000
+
+# ================= 0x05 LED Command =================
+
+# OK: SET 0x55
+> A5 5A 04 00 05 00 55 47 C3 3C
+< A5 5A 03 00 85 00 20 C3 3C
+
+# OK: GET -> 0x55
+> A5 5A 03 00 05 01 91 C3 3C
+< A5 5A 04 00 85 00 55 4C C3 3C
+
+# ERROR: SET sin el byte value (payload de 1 byte en vez de 2) -> ERROR_LENGTH
+> A5 5A 03 00 05 00 96 C3 3C
+< A5 5A 03 00 85 02 2E C3 3C
+
+# el LED sigue valiendo 0x55: la trama erronea no se ejecuto
+> A5 5A 03 00 05 01 91 C3 3C
+< A5 5A 04 00 85 00 55 4C C3 3C
+
+# ================= 0x04 Memory Write =================
+
+# OK: 4 palabras en 0x0003_0000 (incluye 0xDEADBEEF, 0x00000000 y 0xFFFFFFFF)
+> A5 5A 18 00 04 00 00 03 00 04 00 44 33 22 11 EF BE AD DE 00 00 00 00 FF FF FF FF 96 C3 3C
+< A5 5A 03 00 84 00 35 C3 3C
+
+# ERROR: CRC incorrecto (otro contenido, mismo destino) -> ERROR_CRC con el OPCODE de la peticion
+# No se ejecuta: el Memory Read de abajo tiene que seguir viendo los datos originales.
+> A5 5A 18 00 04 00 00 03 00 04 00 78 56 34 12 78 56 34 12 78 56 34 12 78 56 34 12 87 C3 3C
+< A5 5A 03 00 84 01 32 C3 3C
+
+# ================= 0x03 Memory Read =================
+
+# OK: lee las 4 palabras (son las del Write OK: la del CRC malo no pisó nada)
+> A5 5A 08 00 03 00 00 03 00 04 00 4C C3 3C
+< A5 5A 13 00 83 00 44 33 22 11 EF BE AD DE 00 00 00 00 FF FF FF FF 94 C3 3C
+
+# ERROR: direccion fuera del mapa (0x0006_0000) -> ERROR_INVALID_PARAM
+> A5 5A 08 00 03 00 00 06 00 01 00 43 C3 3C
+< A5 5A 03 00 83 04 42 C3 3C
+
+# ================= 0x02 DMA Transfer =================
+
+# preparacion: 8 palabras en cero en 0x0003_0100 (destino)
+> A5 5A 28 00 04 00 01 03 00 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0D C3 3C
+< A5 5A 03 00 84 00 35 C3 3C
+
+# OK: copia 4 palabras de 0x0003_0000 a 0x0003_0100
+> A5 5A 0E 00 02 00 00 03 00 00 01 03 00 04 00 00 00 B9 C3 3C
+< A5 5A 03 00 82 00 4B C3 3C
+# se copiaron exactamente 4 palabras: las otras 4 del destino siguen en cero
+> A5 5A 08 00 03 00 01 03 00 08 00 D2 C3 3C
+< A5 5A 23 00 83 00 44 33 22 11 EF BE AD DE 00 00 00 00 FF FF FF FF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 2F C3 3C
+
+# ERROR: payload de 11 bytes en vez de 12 (size_words incompleto) -> ERROR_LENGTH
+# destino 0x0003_0110: tiene que seguir en cero
+> A5 5A 0D 00 02 00 00 03 00 10 01 03 00 04 00 00 81 C3 3C
+< A5 5A 03 00 82 02 45 C3 3C
+> A5 5A 08 00 03 10 01 03 00 04 00 B0 C3 3C
+< A5 5A 13 00 83 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 BC C3 3C
+
+# ================= 0x01 ADC Acquisition =================
+
+# OK: clk_divider=4, single-shot, 16 muestras (LENGTH = 1 + 1 + 64 + 1 = 0x43)
+> A5 5A 09 00 01 04 00 00 00 00 10 00 EA C3 3C
+< A5 5A 43 00 81 00 xx*64 crc C3 3C
+
+# ERROR: num_samples = 257 (fuera de 1..256) -> ERROR_INVALID_PARAM
+> A5 5A 09 00 01 04 00 00 00 00 01 01 AF C3 3C
+< A5 5A 03 00 81 04 68 C3 3C
+
+# el procesador sigue vivo despues de todos los errores: LED GET
+> A5 5A 03 00 05 01 91 C3 3C
+< A5 5A 04 00 85 00 55 4C C3 3C
+
+# ningun byte se perdio en la UART
+expect_no_overrun

@@ -5,6 +5,12 @@
 #include <stddef.h>
 
 #define MCU_RESET_ADDR 0x40014u
+#define WORDS_TO_BYTES(w) ((uint32_t)(w) * 4u)
+
+static uint8_t is_word_aligned(uint32_t addr)
+{
+    return (addr & 0x3) == 0;
+}
 
 static uint8_t adc_acquisition(const uint32_t *req, uint16_t req_len_bytes,
                                uint32_t *resp, uint16_t *resp_len_bytes, uint16_t resp_max_bytes)
@@ -12,21 +18,25 @@ static uint8_t adc_acquisition(const uint32_t *req, uint16_t req_len_bytes,
     if (req_len_bytes != ADC_LENGTH) return STATUS_ERROR_LENGTH;
 
     uint32_t clk_divider = req[ADC_OFF_CLK_DIVIDER / 4];
-    uint16_t num_samples = (uint16_t)(req[ADC_OFF_NUM_SAMPLES / 4] >> 8);
+    uint16_t num_samples = (uint16_t)(req[ADC_OFF_NUM_SAMPLES / 4] >> ADC_NUM_SAMPLES_SHIFT);
 
-    if (num_samples < ADC_MIN_SAMPLES || num_samples > ADC_MAX_SAMPLES)  return STATUS_ERROR_INVALID_PARAM;
-    if (num_samples * 4 > resp_max_bytes)    return STATUS_ERROR_INVALID_PARAM;
+    if (num_samples < ADC_MIN_SAMPLES || num_samples > ADC_MAX_SAMPLES)  
+        return STATUS_ERROR_INVALID_PARAM;
+    
+    if (WORDS_TO_BYTES(num_samples) > resp_max_bytes)    
+        return STATUS_ERROR_INVALID_PARAM;
 
     adc_init(clk_divider);
     adc_read(resp, num_samples);
-    *resp_len_bytes = num_samples * 4;
+    
+    *resp_len_bytes = WORDS_TO_BYTES(num_samples);
+    
     return STATUS_OK;
 }
 
 static uint8_t in_region(uint32_t addr, uint32_t size, uint32_t start, uint32_t rsize)
 {
-    return addr >= start && addr <= start + rsize && size <= rsize &&
-           addr + size <= start + rsize;
+    return addr >= start && size <= rsize && addr - start <= rsize - size;
 }
 
 static uint8_t mcu_reset_region(uint32_t addr, uint32_t size)
@@ -53,14 +63,14 @@ static uint8_t dma_transfer(const uint32_t *req, uint16_t req_len_bytes, uint32_
     uint32_t dst_addr   = req[DMA_OFF_DST / 4];
     uint32_t size_words = req[DMA_OFF_SIZE_WORDS / 4];
 
-    if (src_addr & 0x3 || dst_addr & 0x3)
+    if (!is_word_aligned(src_addr) || !is_word_aligned(dst_addr))
         return STATUS_ERROR_INVALID_PARAM;
 
     if (size_words == 0 || size_words > (UINT32_MAX >> 2))
         return STATUS_ERROR_INVALID_PARAM;
 
     // comparamos en bytes ya que las definiciones de las regiones de memoria estan en bytes
-    uint32_t size_bytes = size_words << 2;
+    uint32_t size_bytes = WORDS_TO_BYTES(size_words);
     if (!valid_addr(src_addr, size_bytes) || !valid_addr(dst_addr, size_bytes))
         return STATUS_ERROR_INVALID_PARAM;
 
@@ -83,13 +93,13 @@ static uint8_t mem_read(const uint32_t *req, uint16_t req_len_bytes,
     if (length_words < MEMR_MIN_WORDS || length_words > MEMR_MAX_WORDS)
         return STATUS_ERROR_INVALID_PARAM;
 
-    if (length_words * 4 > resp_max_bytes)
+    if (WORDS_TO_BYTES(length_words) > resp_max_bytes)
         return STATUS_ERROR_INVALID_PARAM;
 
-    if (addr & 0x3)
+    if (!is_word_aligned(addr))
         return STATUS_ERROR_INVALID_PARAM;
 
-    if(!valid_addr(addr, length_words<<2))
+    if(!valid_addr(addr, WORDS_TO_BYTES(length_words)))
         return STATUS_ERROR_INVALID_PARAM;
 
     const volatile uint32_t *src = (const volatile uint32_t *)addr;
@@ -97,7 +107,7 @@ static uint8_t mem_read(const uint32_t *req, uint16_t req_len_bytes,
         resp[i] = src[i];
     }
 
-    *resp_len_bytes = length_words << 2;
+    *resp_len_bytes = WORDS_TO_BYTES(length_words);
     return STATUS_OK;
 }
 
@@ -112,24 +122,24 @@ static uint8_t mem_write(const uint32_t *req, uint16_t req_len_bytes, uint32_t *
     if (length_words < MEMW_MIN_WORDS || length_words > MEMW_MAX_WORDS)
         return STATUS_ERROR_INVALID_PARAM;
 
-    if (req_len_bytes != (MEMW_OFF_DATA + length_words*4))
+    if (req_len_bytes != (MEMW_OFF_DATA + WORDS_TO_BYTES(length_words)))
         return STATUS_ERROR_LENGTH;
 
-    if (addr & 0x3)
+    if (!is_word_aligned(addr))
         return STATUS_ERROR_INVALID_PARAM;
 
-    if(!valid_addr(addr, length_words<<2))
+    if(!valid_addr(addr, WORDS_TO_BYTES(length_words)))
         return STATUS_ERROR_INVALID_PARAM;
 
-    if(mcu_reset_region(addr, length_words<<2))
+    if(mcu_reset_region(addr, WORDS_TO_BYTES(length_words)))
         return STATUS_ERROR_INVALID_PARAM;
 
-    // data starts at byte 6 (little-endian)
+    // data empieza en el byte 6 (little-endian)
     const uint32_t *src = &req[MEMW_OFF_DATA / 4];
     volatile uint32_t *dst = (volatile uint32_t *)addr;
     
     for (uint16_t i = 0; i < length_words; i++) {
-        dst[i] = (src[i + 1] << 16) | (src[i] >> 16);
+        dst[i] = (src[i + 1] << MEMW_LEFT_SHIFT) | (src[i] >> MEMW_RIGHT_SHIFT);
     }
 
     return STATUS_OK;

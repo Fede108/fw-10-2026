@@ -21,6 +21,8 @@ size_t strbuf_append_int(strbuf_t *buf, int32_t value);
 const char *strbuf_cstr(const strbuf_t *buf);
 
 size_t str_trim(char *dst, const char *src, size_t max_len);
+
+uint8_t str_crc8_update(uint8_t crc, const uint8_t *data, size_t len);
 uint8_t str_crc8(const uint8_t *data, size_t len);
 
 #endif /* STRUTILS_H */

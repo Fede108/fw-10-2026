@@ -4,12 +4,16 @@
 #include "cmd_protocol_defs.h"
 #include <stdint.h>
 
+#define OFF_SHIFT_BITS(off)     (((off) % 4u) * 8u)
+
 #define ADC_OFF_CLK_DIVIDER 0
 #define ADC_OFF_MODE        4
 #define ADC_OFF_NUM_SAMPLES 5
 #define ADC_LENGTH          (ADC_OFF_NUM_SAMPLES + 2)
 #define ADC_MAX_SAMPLES     256
 #define ADC_MIN_SAMPLES     1
+
+#define ADC_NUM_SAMPLES_SHIFT   OFF_SHIFT_BITS(ADC_OFF_NUM_SAMPLES)
 
 #define DMA_OFF_SRC         0
 #define DMA_OFF_DST         4
@@ -25,6 +29,9 @@
 #define MEMW_LENGTH(n)      (MEMW_OFF_DATA + 4u * (n))
 #define MEMW_MIN_WORDS       1
 #define MEMW_MAX_WORDS      256
+
+#define MEMW_RIGHT_SHIFT         OFF_SHIFT_BITS(MEMW_OFF_DATA)
+#define MEMW_LEFT_SHIFT          (32u - OFF_SHIFT_BITS(MEMW_OFF_DATA))
 
 #define LED_OFF_OP          0
 #define LED_OFF_VALUE       1
