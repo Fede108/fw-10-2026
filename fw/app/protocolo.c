@@ -118,7 +118,6 @@ int req_put_byte(uint8_t b)
 
     switch (rx.state) {
         case RX_HDR0:
-            req_reset();
             if (b == PKT_HEADER_0) 
                 rx.state = RX_HDR1;
             break;

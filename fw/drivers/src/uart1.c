@@ -71,8 +71,6 @@ uint32_t uart1_errors(void)
     return errors; 
 }
 
-static int rts_state;
-
 void uart1_clear_errors(void)
 {
     /* TODO hito 3.b: pulsar CLR_ERR en CTRL sin cambiar el estado de RTS. */
