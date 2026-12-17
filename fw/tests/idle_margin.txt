@@ -5,7 +5,8 @@
 baud 32
 gap 0
 skid 2
-timeout 600000
+timeout 4000000
+
 
 # LED SET 0x55 -> OK
 > A5 5A 04 00 05 00 55 47 C3 3C

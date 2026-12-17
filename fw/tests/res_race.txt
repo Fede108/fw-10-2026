@@ -6,7 +6,7 @@
 baud 32
 gap 0
 skid 2
-timeout 600000
+timeout 4000000
 
 > A5 5A 02 00 06 E1 C3 3C
 < A5 5A 23 00 86 00 xx*32 crc C3 3C

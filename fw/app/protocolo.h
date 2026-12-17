@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include "cmd_protocol_defs.h"
 
-void  set_cmd_executor(command_execute *cmd_exec);
+void  set_cmd_executor(command_execute_fn cmd_exec);
 
 // rx
 int     req_put_byte(uint8_t b);
