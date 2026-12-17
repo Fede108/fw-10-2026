@@ -17,7 +17,7 @@ Mi timeout no depende de las vueltas, sino de los ciclos de reloj que pasaron. E
 
 Como en mi implementación primero veo si llegó un byte y, en caso contrario, verifico la cantidad de ciclos de clock que pasaron desde el último byte, el error posible es aceptar como continuación de la trama un byte que llegó hasta 498 ciclos pasado el límite. Otra manera sería verificar el timeout antes de ver si llegó un byte, pero en ese caso descartaríamos la trama por un byte que llegó hasta 498 ciclos antes del límite pero que se evalúa después, cuando se vuelve a ejecutar `cmdproc_task()`.
 
-Pero como el límite de silencio en mi implementación se configura en 40.000 ciclos, que un byte se acepte hasta 40.498 ciclos después del anterior no afecta, ya que el límite que hay que cumplir son los 100.000 del test `idle_margin.txt`.
+Como el límite de silencio en mi implementación se configura en 40.000 ciclos, que un byte se acepte hasta 40.498 ciclos después no afecta, ya que el límite que hay que cumplir son los 100.000 del test `idle_margin.txt`.
 
 
 **3. Mientras `cmdproc_task()` ejecuta un Memory Write de 256 palabras, ¿corre la productora? ¿Qué le pasaría a una tarea que tuviera que hacer algo cada un tiempo fijo?**
