@@ -15,7 +15,7 @@ Un timeout de 600 vueltas no descartaría la trama incompleta. Serían 600 vuelt
 
 Mi timeout no depende de las vueltas, sino de los ciclos de reloj que pasaron. Esto se chequea cada vez que corre `cmdproc_task()` y no hay un byte para leer, una vez por vuelta del scheduler. Como cada corrida de `cmdproc_task()` se da cada 498 ciclos, el timeout se verifica cada 498 ciclos.
 
-Como en mi implementación primero veo si llegó un byte y, en caso contrario, verifico la cantidad de ciclos de clock que pasaron desde el último byte, el error posible es aceptar como continuación de la trama un byte que llegó hasta 498 ciclos pasado el límite. Otra manera sería verificar el timeout antes de ver si llegó un byte, pero en ese caso descartaríamos la trama por un byte que llegó hasta 498 ciclos antes del límite pero que recién se evalúa después de él, cuando se vuelve a ejecutar `cmdproc_task()`.
+Como en mi implementación primero veo si llegó un byte y, en caso contrario, verifico la cantidad de ciclos de clock que pasaron desde el último byte, el error posible es aceptar como continuación de la trama un byte que llegó hasta 498 ciclos pasado el límite. Otra manera sería verificar el timeout antes de ver si llegó un byte, pero en ese caso descartaríamos la trama por un byte que llegó hasta 498 ciclos antes del límite pero que se evalúa después, cuando se vuelve a ejecutar `cmdproc_task()`.
 
 Pero como el límite de silencio en mi implementación se configura en 40.000 ciclos, que un byte se acepte hasta 40.498 ciclos después del anterior no afecta, ya que el límite que hay que cumplir son los 100.000 del test `idle_margin.txt`.
 
